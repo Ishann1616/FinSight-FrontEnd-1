@@ -6,7 +6,7 @@ const APPLE_BLUE = "#0071E3";
 
 // NOTE: confirm this matches your actual route (check main.py's
 // app.include_router(...) prefix for the agent router). Defaulting to "/chat".
-const CHAT_ENDPOINT = "/chat";
+const CHAT_ENDPOINT = "/agent/chat";
 
 function getToken() {
   return localStorage.getItem("token");
