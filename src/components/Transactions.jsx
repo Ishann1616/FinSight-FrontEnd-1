@@ -1,6 +1,5 @@
 import { useState } from "react"
 import axios from "axios"
-import { Upload, FileText, CheckCircle, XCircle } from "lucide-react"
 const API_URL = process.env.REACT_APP_API_URL || "http://localhost:8000";
 
 function Transactions(){

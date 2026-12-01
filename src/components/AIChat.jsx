@@ -4,8 +4,6 @@ const API_URL = process.env.REACT_APP_API_URL || "http://localhost:8000";
 const ROLEX_GREEN = "#006039";
 const APPLE_BLUE = "#0071E3";
 
-// NOTE: confirm this matches your actual route (check main.py's
-// app.include_router(...) prefix for the agent router). Defaulting to "/chat".
 const CHAT_ENDPOINT = "/agent/chat";
 
 function getToken() {
@@ -13,9 +11,9 @@ function getToken() {
 }
 
 export default function AIChat() {
-  const [messages, setMessages] = useState([
-    { role: "assistant", text: "Hi, I'm your FinSight assistant. Ask me about your spending, budget, or forecasts." },
-  ]);
+  const [messages, setMessages] = useState([]);
+  const [loadingHistory, setLoadingHistory] = useState(true);
+  const demoSession = useRef(false);
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
@@ -25,10 +23,38 @@ export default function AIChat() {
     scrollRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
 
+  useEffect(() => {
+    const controller = new AbortController();
+    const restoreHistory = async () => {
+      try {
+        const response = await fetch(`${API_URL}/agent/history`, {
+          headers: { Authorization: `Bearer ${getToken()}` },
+          signal: controller.signal,
+        });
+        if (!response.ok) throw new Error("Could not load chat history.");
+        const history = await response.json();
+        demoSession.current = history.shared_demo;
+        const previous = history.shared_demo
+          ? JSON.parse(sessionStorage.getItem("finsightDemoChat") || "[]")
+          : history.messages.map(({ role, content }) => ({
+              role: role === "human" ? "user" : "assistant",
+              text: content,
+            }));
+        setMessages(previous);
+      } catch (err) {
+        if (!controller.signal.aborted) setError(err.message);
+      } finally {
+        if (!controller.signal.aborted) setLoadingHistory(false);
+      }
+    };
+    restoreHistory();
+    return () => controller.abort();
+  }, []);
+
   const handleSend = async (e) => {
     e.preventDefault();
     const trimmed = input.trim();
-    if (!trimmed || sending) return;
+    if (!trimmed || sending || loadingHistory) return;
 
     const userMsg = { role: "user", text: trimmed };
     setMessages((prev) => [...prev, userMsg]);
@@ -53,7 +79,12 @@ export default function AIChat() {
       }
 
       const data = await res.json();
-      setMessages((prev) => [...prev, { role: "assistant", text: data.response }]);
+      const answer = { role: "assistant", text: data.response };
+      if (demoSession.current) {
+        const transcript = [...messages.filter((msg) => !msg.isError), userMsg, answer].slice(-100);
+        sessionStorage.setItem("finsightDemoChat", JSON.stringify(transcript));
+      }
+      setMessages((prev) => [...prev, answer]);
     } catch (e) {
       setError(e.message);
       setMessages((prev) => [
@@ -75,6 +106,11 @@ export default function AIChat() {
       </h1>
 
       <div className="flex-1 overflow-y-auto bg-white border border-gray-200 rounded-xl p-4 mb-4 space-y-3">
+        {messages.length === 0 && (
+          <p className="text-sm text-gray-600">
+            {loadingHistory ? "Loading history…" : "Hi, I’m your FinSight assistant. Ask me about your spending, budget, or forecasts."}
+          </p>
+        )}
         {messages.map((msg, i) => (
           <div
             key={i}
@@ -113,11 +149,11 @@ export default function AIChat() {
           onChange={(e) => setInput(e.target.value)}
           placeholder="Ask about your finances..."
           className="flex-1 border border-gray-300 rounded-xl px-4 py-2 text-sm"
-          disabled={sending}
+          disabled={sending || loadingHistory}
         />
         <button
           type="submit"
-          disabled={sending || !input.trim()}
+          disabled={sending || loadingHistory || !input.trim()}
           className="text-white text-sm font-medium rounded-xl px-5 py-2 disabled:opacity-50"
           style={{ backgroundColor: APPLE_BLUE }}
         >

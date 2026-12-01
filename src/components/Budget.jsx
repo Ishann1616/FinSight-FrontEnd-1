@@ -60,6 +60,9 @@ function Budget(){
                 />
                 <input
                     type="number"
+                    min="0.01"
+                    step="0.01"
+                    required
                     value={limit}
                     onChange={(e) => setLimit(e.target.value)}
                     placeholder="Monthly limit (₹)"
@@ -77,7 +80,9 @@ function Budget(){
 
             <div className="bg-gray-100 rounded-xl p-5 max-w-md">
                 <p className="text-sm text-gray-400 mb-4">Budget status</p>
-                {alerts.length === 0 ? (
+                {loading ? (
+                    <p className="text-sm text-gray-400">Loading budget alerts…</p>
+                ) : alerts.length === 0 ? (
                     <p className="text-sm text-gray-400">No budgets set, or nothing to flag this month</p>
                 ) : (
                     <div className="space-y-3">

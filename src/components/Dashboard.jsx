@@ -4,6 +4,26 @@ import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip, BarChart, Bar, XAxis
 const API_URL = process.env.REACT_APP_API_URL || "http://localhost:8000";
 
 
+const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+function parseDate(value) {
+    const legacy = /^(\d{1,2})([A-Za-z]{3}),(\d{4})$/.exec(value)
+    if (legacy) {
+        const [, day, month, year] = legacy
+        const index = monthNames.indexOf(month)
+        return index === -1 ? null : new Date(Number(year), index, Number(day))
+    }
+
+    const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value)
+    if (!iso) return null
+    const [, year, month, day] = iso
+    return new Date(Number(year), Number(month) - 1, Number(day))
+}
+
+function monthKey(date) {
+    return date.getFullYear() * 12 + date.getMonth()
+}
+
 function Dashboard() {
     const [balance, setBalance] = useState(0)
     const [summary, setSummary] = useState({})
@@ -17,26 +37,28 @@ function Dashboard() {
     const chartData = Object.entries(summary).map(([name, value]) => ({ name, value }))
     const COLORS = ['#0071E3', '#006039', '#34C759', '#FF9500', '#FF3B30', '#AF52DE']
 
-    const monthlyData = [
-        { month: 'Mar', spend: 12000 },
-        { month: 'Apr', spend: 15400 },
-        { month: 'May', spend: 9800 },
-        { month: 'Jun', spend: 17200 },
-        { month: 'Jul', spend: 14300 },
-        { month: 'Aug', spend: 8900 },
-    ]
+    const datedTransactions = transactions
+        .map(transaction => ({ ...transaction, parsedDate: parseDate(transaction.date) }))
+        .filter(transaction => transaction.parsedDate !== null)
+        .sort((a, b) => b.parsedDate - a.parsedDate)
+    const latestDate = datedTransactions[0]?.parsedDate
+    const monthTotals = new Map()
 
-    const parseDate = (dateStr) => {
-        const months = { Jan: 0, Feb: 1, Mar: 2, Apr: 3, May: 4, Jun: 5, Jul: 6, Aug: 7, Sep: 8, Oct: 9, Nov: 10, Dec: 11 }
-        const match = dateStr.match(/(\d{1,2})([A-Za-z]{3}),(\d{4})/)
-        if (!match) return new Date(0)
-        const [, day, monthAbbr, year] = match
-        return new Date(year, months[monthAbbr], day)
+    for (const transaction of datedTransactions) {
+        if (transaction.category === 'Pass-Through') continue
+        const month = monthKey(transaction.parsedDate)
+        monthTotals.set(month, (monthTotals.get(month) || 0) + transaction.amount)
     }
 
-    const recentTransactions = [...transactions]
-        .sort((a, b) => parseDate(b.date) - parseDate(a.date))
-        .slice(0, 10)
+    const monthlyData = latestDate ? Array.from({ length: 6 }, (_, index) => {
+        const date = new Date(latestDate.getFullYear(), latestDate.getMonth() - 5 + index, 1)
+        return {
+            month: date.toLocaleDateString('en-IN', { month: 'short', year: '2-digit' }),
+            spend: monthTotals.get(monthKey(date)) || 0,
+        }
+    }) : []
+
+    const recentTransactions = datedTransactions.slice(0, 10)
 
     useEffect(() => {
         const fetchDashboardData = async () => {
@@ -56,7 +78,7 @@ function Dashboard() {
                 setSummary(summaryRes.data)
                 setTransactions(transRes.data)
                 setMonthLabel(monthRes ? monthRes.data.label : null)
-                setForecast(forecastRes ? forecastRes.data.predicted_total : null)
+                setForecast(forecastRes && !forecastRes.data.message ? forecastRes.data.predicted_total : null)
             } catch (error) {
                 console.log(error)
             } finally {
@@ -87,7 +109,7 @@ function Dashboard() {
                 <div className="bg-gray-100 rounded-xl p-5">
                     <p className="text-sm text-gray-400 mb-1">Forecasted next month</p>
                     <p className="text-2xl font-semibold text-gray-900">
-                        {forecast ? `₹${forecast.toLocaleString()}` : "Not enough data"}
+                        {forecast !== null ? `₹${forecast.toLocaleString()}` : "Not enough data"}
                     </p>
                 </div>
             </div>
@@ -109,7 +131,10 @@ function Dashboard() {
                 )}
             </div>
             <div className="bg-gray-100 rounded-xl p-5 mb-8" style={{ height: 300 }}>
-                <p className="text-sm text-gray-400 mb-4">6-month spend comparison <span className="text-xs">(placeholder data)</span></p>
+                <p className="text-sm text-gray-400 mb-4">6-month spend comparison</p>
+                {monthlyData.length === 0 ? (
+                    <p className="text-sm text-gray-400">No transactions yet</p>
+                ) : (
                 <ResponsiveContainer width="100%" height="90%">
                     <BarChart data={monthlyData}>
                         <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
@@ -119,6 +144,7 @@ function Dashboard() {
                         <Bar dataKey="spend" fill="#0071E3" radius={[4, 4, 0, 0]} />
                     </BarChart>
                 </ResponsiveContainer>
+                )}
             </div>
             <div className="bg-gray-100 rounded-xl p-5">
                 <p className="text-sm text-gray-400 mb-4">Recent transactions</p>
